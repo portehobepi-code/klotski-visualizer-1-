@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Klotski Solver & State Graph</title>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<style>
+body { background:#111; color:#eee; font-family:sans-serif; }
+#wrap { display:flex; gap:20px; }
+#board { position:relative; width:340px; height:430px; }
+.block {
+  position:absolute; background:#4caf50; border-radius:10px;
+  display:flex; align-items:center; justify-content:center;
+  font-weight:bold; color:black;
+}
+button { padding:10px; margin-top:10px; }
+svg { background:black; border:1px solid #555; }
+</style>
+</head>
+
+<body>
+<h2>Klotski — Solve & Visualize</h2>
+
+<div id="wrap">
+  <div>
+    <div id="board"></div>
+    <button onclick="solve()">▶ Animate Solution</button>
+  </div>
+  <svg id="graph" width="500" height="430"></svg>
+</div>
+
+<script>
+const W=4,H=5;
+let board=[
+ [1,1,2,3],
+ [1,1,4,5],
+ [6,7,8,9],
+ [6,10,11,12],
+ [0,0,0,0]
+];
+
+const goalY=3;
+const boardDiv=document.getElementById("board");
+const svg=d3.select("#graph");
+
+const states=new Map();
+const edges=[];
+let idCounter=0;
+
+function hash(b){return b.flat().join("");}
+states.set(hash(board),{id:idCounter++,board:board});
+
+function drawBoard(b){
+ boardDiv.innerHTML="";
+ const blocks={};
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  let v=b[y][x];
+  if(v){blocks[v]=blocks[v]||[];blocks[v].push([x,y]);}
+ }
+ for(let id in blocks){
+  let xs=blocks[id].map(c=>c[0]);
+  let ys=blocks[id].map(c=>c[1]);
+  let el=document.createElement("div");
+  el.className="block";
+  el.style.left=Math.min(...xs)*85+"px";
+  el.style.top=Math.min(...ys)*85+"px";
+  el.style.width=(Math.max(...xs)-Math.min(...xs)+1)*80+"px";
+  el.style.height=(Math.max(...ys)-Math.min(...ys)+1)*80+"px";
+  el.textContent=id;
+  boardDiv.appendChild(el);
+ }
+}
+
+function canMove(b,id,dx,dy){
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++)
+  if(b[y][x]==id){
+   let nx=x+dx,ny=y+dy;
+   if(nx<0||ny<0||nx>=W||ny>=H) return false;
+   if(b[ny][nx]!==0 && b[ny][nx]!==id) return false;
+  }
+ return true;
+}
+
+function move(b,id,dx,dy){
+ let n=b.map(r=>r.slice());
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(b[y][x]==id)n[y][x]=0;
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(b[y][x]==id)n[y+dy][x+dx]=id;
+ return n;
+}
+
+function isGoal(b){
+ return b[goalY][1]==1 && b[goalY][2]==1;
+}
+
+function solve(){
+ const q=[[board]];
+ const parent=new Map();
+ parent.set(hash(board),null);
+
+ while(q.length){
+  let cur=q.shift();
+  let h=hash(cur);
+  if(isGoal(cur)){
+   animatePath(h,parent);
+   return;
+  }
+  for(let id=1;id<=12;id++)
+   for(let [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]])
+    if(canMove(cur,id,dx,dy)){
+     let nxt=move(cur,id,dx,dy);
+     let nh=hash(nxt);
+     if(!parent.has(nh)){
+      parent.set(nh,h);
+      q.push(nxt);
+      edges.push({source:states.get(h)?.id||0,target:idCounter});
+      states.set(nh,{id:idCounter++,board:nxt});
+     }
+    }
+ }
+ alert("No solution found");
+}
+
+function animatePath(goalHash,parent){
+ let path=[];
+ while(goalHash){
+  path.push(states.get(goalHash).board);
+  goalHash=parent.get(goalHash);
+ }
+ path.reverse();
+
+ let i=0;
+ let interval=setInterval(()=>{
+  drawBoard(path[i]);
+  drawGraph();
+  i++;
+  if(i>=path.length) clearInterval(interval);
+ },500);
+}
+
+function drawGraph(){
+ svg.selectAll("*").remove();
+ const nodes=[...states.values()];
+ const sim=d3.forceSimulation(nodes)
+  .force("link",d3.forceLink(edges).distance(40))
+  .force("charge",d3.forceManyBody().strength(-150))
+  .force("center",d3.forceCenter(250,215));
+
+ svg.selectAll("line")
+  .data(edges).enter().append("line")
+  .attr("stroke","#888");
+
+ svg.selectAll("circle")
+  .data(nodes).enter().append("circle")
+  .attr("r",5).attr("fill","cyan");
+
+ sim.on("tick",()=>{
+  svg.selectAll("line")
+   .attr("x1",d=>d.source.x)
+   .attr("y1",d=>d.source.y)
+   .attr("x2",d=>d.target.x)
+   .attr("y2",d=>d.target.y);
+  svg.selectAll("circle")
+   .attr("cx",d=>d.x)
+   .attr("cy",d=>d.y);
+ });
+}
+
+drawBoard(board);
+</script>
+</body>
+</html>
